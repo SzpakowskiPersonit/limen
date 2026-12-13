@@ -7,8 +7,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isTerminal, type TerminalState } from "../job/job.ts";
 import { openChecks } from "../job/open-checks.ts";
 import { textFile } from "../job/record.ts";
-import { currentBranch, listWorktrees, ticketAuthor, workspaceRoot } from "../project/git.ts";
+import { currentBranch, listWorktrees, workspaceRoot } from "../project/git.ts";
 import { ticketPointers } from "../project/planning.ts";
+import { ticketAuthor } from "../project/ticket-author.ts";
 import { finishEvent, GITHUB_AUTHOR, GITHUB_NOREPLY, OPEN_HANDOFF } from "./finish-receipt.ts";
 import { queuePing, SENDER, senderEnvironment } from "./webhook-queue.ts";
 

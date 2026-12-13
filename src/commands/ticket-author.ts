@@ -1,5 +1,5 @@
 import { GITHUB_NOREPLY } from "../integrations/finish-receipt.ts";
-import { ticketAuthor } from "../project/git.ts";
+import { ticketAuthor } from "../project/ticket-author.ts";
 
 export async function ticketAuthorCommand(args: readonly string[], cwd: string): Promise<void> {
 	const ticket = args[0];

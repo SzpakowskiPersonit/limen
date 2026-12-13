@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, type FSWatcher, readFileSync, realpathSync, statSync, watch } from "node:fs";
-import { basename, dirname, relative, resolve } from "node:path";
+import { existsSync, type FSWatcher, readFileSync, statSync, watch } from "node:fs";
+import { basename, resolve } from "node:path";
 import { gitBinary } from "./git-binary.ts";
 import { ownJobDir } from "./planning.ts";
 export type GitWorktree = {
@@ -270,7 +270,7 @@ export function worktreeForBranch(cwd: string, branch: string): GitWorktree | un
 	return listWorktrees(cwd).find((worktree) => worktree.branch === branch);
 }
 export function addNewWorktree(cwd: string, path: string, branch: string): void {
-	requireGit(cwd, ["worktree", "add", "-b", branch, path, "HEAD"]);
+	requireGit(cwd, ["worktree", "add", "-b", branch, path, spawnBaseCommit(cwd)]);
 }
 export function addBranchWorktree(cwd: string, path: string, branch: string): void {
 	requireGit(cwd, ["worktree", "add", path, branch]);
@@ -311,10 +311,13 @@ export const NO_COMMIT = "this repository has no commit yet; commit once, then s
 export function hasCommit(cwd: string): boolean {
 	return git(cwd, ["rev-parse", "--verify", "HEAD"]).status === 0;
 }
+/** HEAD, or its upstream when HEAD only lags behind it: a stale primary checkout must not become a job's base. */
 export function spawnBaseCommit(cwd: string): string {
 	const result = git(cwd, ["rev-parse", "--verify", "HEAD"]);
 	if (result.status === 0) {
-		return result.stdout.trim();
+		const upstream = git(cwd, ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"]).stdout.trim();
+		const behind = upstream !== "" && git(cwd, ["merge-base", "--is-ancestor", "HEAD", upstream]).status === 0;
+		return behind ? upstream : result.stdout.trim();
 	}
 	const branch = git(cwd, ["symbolic-ref", "--quiet", "HEAD"]);
 	if (branch.status === 0 && git(cwd, ["show-ref", "--verify", "--quiet", branch.stdout.trim()]).status === 1) {
@@ -480,51 +483,14 @@ export function liveDiffstat(cwd: string, branch: string): string {
 	const result = git(cwd, ["diff", "--stat", `HEAD...${branch}`]);
 	return result.status === 0 ? result.stdout.trim() : `(unavailable: ${result.stderr.trim() || "git diff failed"})`;
 }
-export function ticketAuthor(
-	cwd: string,
-	ticket: string,
-): { path: string; commit: string; name: string; email: string } {
-	const root = repoRoot(cwd);
-	const absolute = resolve(realpathSync(cwd), ticket);
-	// Git reports the physical root (e.g. /private/var on macOS). Resolve directory
-	// aliases too, but leave the filename literal so tracked symlinks keep their identity.
-	const parent = dirname(absolute);
-	const path = relative(root, resolve(existsSync(parent) ? realpathSync(parent) : parent, basename(absolute)));
-	if (!path || path === ".." || path.startsWith("../")) {
-		throw new Error("ticket path must be a file inside this repository");
-	}
-	if (git(root, ["cat-file", "-t", `HEAD:${path}`]).stdout.trim() !== "blob") {
-		throw new Error(`ticket author unavailable: ${path} is not a committed file at HEAD`);
-	}
-	if (requireGit(root, ["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true") {
-		throw new Error("ticket author unavailable: shallow history; fetch complete history first");
-	}
-	// A copy files a new ticket; follow renames, but stop at copies.
-	const [commit, name, email] = requireGit(root, [
-		"log",
-		"--follow",
-		"--diff-filter=AC",
-		"-1",
-		"--format=%H%x00%an%x00%ae",
-		"HEAD",
-		"--",
-		`:(literal)${path}`,
-	])
-		.stdout.trimEnd()
-		.split("\0");
-	if (!commit || !name || !email) {
-		throw new Error(`ticket author unavailable: no creation author found for ${path}`);
-	}
-	return { path, commit, name, email };
-}
-function requireGit(cwd: string, args: readonly string[], input?: string): GitResult {
+export function requireGit(cwd: string, args: readonly string[], input?: string): GitResult {
 	const result = git(cwd, args, input);
 	if (result.status !== 0) {
 		throw new Error(result.stderr.trim() || result.stdout.trim() || `git ${args[0]} failed`);
 	}
 	return result;
 }
-function git(cwd: string, args: readonly string[], input?: string): GitResult {
+export function git(cwd: string, args: readonly string[], input?: string): GitResult {
 	const run = () =>
 		spawnSync(gitBinary(), args, {
 			cwd: resolve(cwd),

@@ -130,14 +130,17 @@ test("a detached job runs in its own worktree from the base with the exact task 
 	assert.deepEqual([waitJob(p, again), jobFile(p, again, "worktree")], ["failed", tree]);
 });
 
-test("a workspace job works in one child repository", async () => {
+test("a workspace job works in one child repository, from the upstream its stale main lags behind", async () => {
 	const workspace = join(p.parent, "workspace");
 	await Promise.all(["api", "web"].map((name) => repository(join(workspace, name))));
 	assert.equal(limen(p, ["workspace", "init"], { cwd: workspace }).status, 0);
+	const api = join(workspace, "api"); // its main lags one commit behind its upstream `up`
+	git(api, "branch", "up", git(api, "commit-tree", "-m", "u", "-p", "HEAD", "HEAD^{tree}"));
+	git(api, "branch", "-u", "up");
 	const id = spawnJob(p, "commit", ["--repo", "api", "--engine", "pi"], { cwd: workspace });
 	assert.equal(waitJob(p, id, { cwd: workspace }), "failed");
 	assert.equal(readFileSync(join(workspace, ".limen/jobs", id, "repo"), "utf8"), "api\n");
 	assert.match(limen(p, ["jobs", id], { cwd: workspace }).stdout, /\n {2}spawned-by user \S+, parent .+ \(pid \d+\)\n/);
-	assert.equal(git(join(workspace, "api"), "rev-list", "--count", `main..limen/${id}`), "1");
+	assert.equal(git(api, "rev-list", "--count", `main..limen/${id}`), "2"); // the upstream's commit and the job's
 	assert.equal(git(join(workspace, "web"), "branch", "--list", `limen/${id}`), "");
 });
