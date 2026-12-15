@@ -177,7 +177,7 @@ test("the armed automatic retire pass takes old ended records whose branch lande
 	assert.match(await pass(), /retire: nothing to retire: no done, failed or stopped record outside an open group/);
 });
 
-test("a killed wrapper is reaped at once and a stopped job leaves no escaped child; each wakes the coordinator once", async () => {
+test("a killed wrapper is reaped at once and a stopped or done job leaves no escaped child; each wakes the coordinator once", async () => {
 	const env = { PI_SESSION_ID: "s9-coordinator" };
 	const killed = spawnJob(p, "block", [], { env });
 	await until(jobDir(p, killed), () => existsSync(join(jobDir(p, killed), "fake-blocked-1")));
@@ -195,6 +195,8 @@ test("a killed wrapper is reaped at once and a stopped job leaves no escaped chi
 	const stop = limen(p, ["stop", stopped, "s9"]);
 	assert.deepEqual([stop.status, jobFile(p, stopped, "state")], [0, "stopped"], stop.stderr);
 	assert.ok(!alive(orphan) || jobFile(p, stopped, "cleanup").includes(`${orphan} `), `orphan ${orphan} survived stop`);
+	const ended = process.platform === "linux" && spawnJob(p, "orphan\nfinish left a child behind"); // the sweep reads /proc
+	assert.ok(!ended || (waitJob(p, ended) === "done" && !alive(Number(jobFile(p, ended, "fake-orphan")))));
 	const [coordinator, copy] = [join(p.parent, "coordinator"), join(p.parent, "package")];
 	await Promise.all([mkdir(copy), mkdir(coordinator).then(() => writeFile(join(coordinator, "task.md"), "block\n"))]);
 	// The session runs a copy of the package whose code changes after it loads: one wake of three says so (F974). While a

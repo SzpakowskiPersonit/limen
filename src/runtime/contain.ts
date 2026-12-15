@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { appendLimenLog, atomicWrite } from "../job/record.ts";
 
@@ -108,6 +108,30 @@ export async function discoverEscapedDescendants(
 		await recordCleanupWarning(jobDir, message);
 		return [];
 	}
+}
+// A tool can leave its process tree (`setsid`, a reparented `nohup`) and outlive the engine, but it keeps the
+// environment the engine gave it. Limen's own wrappers and supervisors carry `LIMEN_JOB_DIR`; an engine never does.
+export async function discoverJobProcesses(jobId: string): Promise<readonly JobProcess[]> {
+	if (process.platform !== "linux") {
+		return [];
+	}
+	const marker = `LIMEN_JOB_ID=${jobId}`;
+	const found: JobProcess[] = [];
+	for (const name of await readdir("/proc").catch(() => [])) {
+		const pid = Number(name);
+		if (!Number.isInteger(pid) || pid === process.pid) {
+			continue;
+		}
+		const environment = (await readFile(`/proc/${pid}/environ`, "utf8").catch(() => "")).split("\0");
+		if (!environment.includes(marker) || environment.some((entry) => entry.startsWith("LIMEN_JOB_DIR="))) {
+			continue;
+		}
+		const outcome = await processInfo(pid);
+		if (outcome.kind === "present") {
+			found.push(outcome.process);
+		}
+	}
+	return found;
 }
 // Each individual signal gets a fresh birth check. Only an exact present identity may be signaled.
 export async function containEscapedDescendants(
