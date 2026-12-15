@@ -17,6 +17,7 @@ import { enqueueSteer } from "../job/steer-inbox.ts";
 import {
 	containEscapedDescendants,
 	discoverEscapedDescendants,
+	discoverJobProcesses,
 	type JobProcess,
 	processInfo,
 	signalProcessGroup,
@@ -399,6 +400,8 @@ export async function runInternalJob(): Promise<void> {
 	if (seen.stop) {
 		await appendLimenLog(jobDir, `assistant ${seen.stop}`).catch(() => {});
 	}
+	// A background tool the engine left running holds memory and panes after the job ends; it goes before the state does.
+	await containEscapedDescendants(jobDir, await discoverJobProcesses(jobId), "after engine exit").catch(failLog);
 	if (exhausted) {
 		await exhaustionTermination;
 	} else if (stopRequested || result.signal === "SIGTERM" || result.signal === "SIGKILL") {
